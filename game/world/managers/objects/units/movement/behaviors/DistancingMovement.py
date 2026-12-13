@@ -31,6 +31,8 @@ class DistancingMovement(BaseMovement):
         return len(self.waypoints) > 0
 
     def update(self, now, elapsed):
+        super().update(now, elapsed)
+
         if self.unit.current_target:
             self.unit.set_current_target(0)
 
@@ -38,7 +40,10 @@ class DistancingMovement(BaseMovement):
             self.speed_dirty = False
             self._perform_waypoint()
 
-        super().update(now, elapsed)
+    def on_new_position(self, new_position, waypoint_completed, remaining_waypoints):
+        super().on_new_position(new_position, waypoint_completed, remaining_waypoints)
+        if waypoint_completed:
+            self.waypoints.pop(0)
 
     def on_spline_finished(self):
         if not self.waypoints and not self.unit.is_player() and self.unit.object_ai.has_spell_list():
@@ -50,9 +55,7 @@ class DistancingMovement(BaseMovement):
     # override
     def reset(self):
         # Stopped (cast, stun, root), drop the spline or the server keeps moving the unit.
-        if self.spline:
-            self.spline.update_to_now()
-            self.spline = None
+        self._reset_route()
 
     # override
     def on_removed(self):
@@ -64,8 +67,7 @@ class DistancingMovement(BaseMovement):
         return self.waypoints and (not self.spline or self.speed_dirty)
 
     def _perform_waypoint(self):
-        waypoint = self.waypoints.pop(0)
-        spline = SplineBuilder.build_normal_spline(self.unit, points=[waypoint], speed=self.unit.running_speed)
+        spline = SplineBuilder.build_route_spline(self.unit, self.waypoints, self.unit.running_speed)
         self.spline_callback(spline, movement_behavior=self)
 
     def _get_destination(self):

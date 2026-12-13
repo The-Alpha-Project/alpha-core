@@ -66,22 +66,17 @@ class WaypointMovement(BaseMovement):
 
     # override
     def update(self, now, elapsed):
+        super().update(now, elapsed)
+
         # Initial delay provided by script.
         if self.initial_wait_time_seconds:
             self.initial_wait_time_seconds = max(0, self.initial_wait_time_seconds - elapsed)
 
-        if not self.initial_wait_time_seconds:
-            waypoint = self._get_waypoint()
-            if waypoint:
-                # Ongoing waypoint, update.
-                if waypoint.initialized:
-                    waypoint.update(elapsed)
-
-                if self._can_perform_waypoint(waypoint):
-                    self.speed_dirty = False
-                    self._perform_waypoint()
-
-        super().update(now, elapsed)
+        if self.initial_wait_time_seconds or not self.waypoints:
+            return
+        if not self.spline or (self.speed_dirty and self.spline.pending_waypoints):
+            self.speed_dirty = False
+            self._perform_waypoint()
 
     # override
     def on_new_position(self, new_position, waypoint_completed, remaining_waypoints):
@@ -89,7 +84,7 @@ class WaypointMovement(BaseMovement):
         # Always update tmp home position.
         self.unit.tmp_home_position = new_position.copy()
         # Ground following points in between don't complete the waypoint.
-        if not waypoint_completed or remaining_waypoints:
+        if not waypoint_completed:
             return
 
         current_wp = self._get_waypoint()
@@ -117,14 +112,7 @@ class WaypointMovement(BaseMovement):
 
     # override
     def reset(self):
-        current_wp = self._get_waypoint()
-        if current_wp:
-            current_wp.reset()
-        if not self.spline:
-            return
-         # Make sure the last known position gets updated.
-        self.spline.update_to_now()
-        self.spline = None
+        self._reset_route()
 
     # override
     def on_removed(self):
@@ -136,19 +124,12 @@ class WaypointMovement(BaseMovement):
     def can_remove(self):
         return not self.unit.is_alive or (not self.waypoints and not self.spline)
 
-    def _can_perform_waypoint(self, waypoint):
-        return self.waypoints and not self.spline and (waypoint.completed or not waypoint.initialized or self.speed_dirty)
-
     def _perform_waypoint(self):
-        waypoint = self._get_waypoint()
-        waypoint.initialized = True
         speed = self._get_speed()
         # The client picks the run or walk animation from SPLINEFLAG_RUNMODE (CMovement::OnSpline).
         flags = SplineFlags.SPLINEFLAG_RUNMODE if speed >= self.unit.running_speed else SplineFlags.SPLINEFLAG_NONE
-        spline = SplineBuilder.build_normal_spline(self.unit, points=waypoint.get_leg_points(self.unit), speed=speed,
-                                                   spline_flags=flags, extra_time_seconds=waypoint.wait_time_seconds)
+        spline = SplineBuilder.build_route_spline(self.unit, self.waypoints, speed, flags)
         self.spline_callback(spline, movement_behavior=self)
-        waypoint.set_total_wait_time_seconds(self.get_total_time_secs())
 
     # TODO: We are missing a lot of code regarding speed handling.
     #  VMaNGOS - Unit::UpdateSpeed(UnitMoveType mtype, bool forced, float ratio)
@@ -193,6 +174,5 @@ class WaypointMovement(BaseMovement):
 
     def _waypoint_push_back(self):
         waypoint = self.waypoints[0]
-        waypoint.reset()
         self.waypoints.remove(waypoint)
         self.waypoints.append(waypoint)

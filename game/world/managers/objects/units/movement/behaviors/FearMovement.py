@@ -35,20 +35,21 @@ class FearMovement(BaseMovement):
 
     # override
     def update(self, now, elapsed):
+        self.fear_duration = max(0, self.fear_duration - elapsed)
+        super().update(now, elapsed)
+
         # Avoid units trying to turn and face the target as they run.
         if self.unit.current_target:
             self.unit.set_current_target(0)
 
-        if self._can_trigger_fear():
+        if self.fear_duration and self._can_trigger_fear():
             self.speed_dirty = False
             self._trigger_fear()
 
-        self.fear_duration = max(0, self.fear_duration - elapsed)
-
-        super().update(now, elapsed)
-
     def on_new_position(self, new_position, waypoint_completed, remaining_waypoints):
         super().on_new_position(new_position, waypoint_completed, remaining_waypoints)
+        if waypoint_completed:
+            self.waypoints.pop(0)
         # Was seeking for assist and found it, end timer once it fights (our combat target is cleared while fleeing).
         if self.assist_unit and self.assist_unit.in_combat:
             self.fear_duration = 0
@@ -66,16 +67,11 @@ class FearMovement(BaseMovement):
             self.unit.send_attack_stop(target_guid)
         speed = self.unit.running_speed
         self.can_move = False
-        waypoint = self._get_waypoint()
-
-        # If this is the end of a path, wait extra 0.5.
-        extra_wait = 0.5 if not self.waypoints else 0.0
-        spline = SplineBuilder.build_normal_spline(self.unit, points=[waypoint], speed=speed,
-                                                   extra_time_seconds=extra_wait)
+        spline = SplineBuilder.build_route_spline(self.unit, self.waypoints, speed, final_wait=0.5)
         self.spline_callback(spline, movement_behavior=self)
 
     def _can_trigger_fear(self):
-        return (self.fear_duration and self.can_move) or self.speed_dirty
+        return self.can_move or (self.speed_dirty and self.spline and self.spline.pending_waypoints)
 
     # override
     def can_remove(self):
@@ -85,9 +81,7 @@ class FearMovement(BaseMovement):
     # override
     def reset(self):
         # Stopped (stun, root), drop the spline or the server keeps moving the unit, and run again from where it is.
-        if self.spline:
-            self.spline.update_to_now()
-            self.spline = None
+        self._reset_route()
         self.can_move = True
 
     # override
@@ -98,11 +92,6 @@ class FearMovement(BaseMovement):
             target = self.unit.threat_manager.get_hostile_target()
             if target and target.is_alive:
                 self.unit.attack(target)
-
-    def _get_waypoint(self):
-        waypoint = self.waypoints[0]
-        self.waypoints.remove(waypoint)
-        return waypoint
 
     def _get_path(self, fear_point):
         if not config.Server.Settings.use_nav_tiles:

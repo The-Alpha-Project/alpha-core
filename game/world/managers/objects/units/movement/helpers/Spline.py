@@ -24,23 +24,22 @@ class Spline:
         self.facing = facing
         self.speed = speed
         self.elapsed = elapsed  # Milliseconds.
+        self.advanced_between_ticks = 0  # Seconds already applied by a facing command.
         self.elapsed_since_last_location = 0  # Elapsed since we were able to update unit location on this spline.
         self.total_time = total_time  # Milliseconds.
         self.points = points
         self.use_packed_deltas = use_packed_deltas
         self.pending_waypoints: list[PendingWaypoint] = []
-        self.waypoints_bytes = b''
+        self.route_ends = None  # One-based point indexes of logical arrivals on a ground route.
         self.total_waypoint_timer = 0
         self.extra_time_seconds = extra_time_seconds  # After real time ends, wait n secs.
         self.initialized = False
         self.last_updated_at = time.time()
 
     def initialize(self):
-        self.waypoints_bytes = b''
         last_waypoint = self.unit.location
         total_time = 0
         for wp in self.points:
-            self.waypoints_bytes += wp.to_bytes(include_orientation=False)
             current_distance = last_waypoint.distance(wp)
             # Avoid div by zero. e.g. Facing spline.
             current_time = 0 if not self.speed else current_distance / self.speed
@@ -71,7 +70,7 @@ class Spline:
 
         current_waypoint = self.pending_waypoints[0]
 
-        is_complete = self.total_waypoint_timer >= current_waypoint.expected_timestamp
+        is_complete = self.total_waypoint_timer + 1e-9 >= current_waypoint.expected_timestamp
         if is_complete:
             self.pending_waypoints.pop(0)
 
@@ -161,7 +160,7 @@ class Spline:
         self.unit.get_map().spawn_object(instance=gameobject)
 
     def is_complete(self):
-        return not self.pending_waypoints and self.elapsed >= self.get_total_time_ms()
+        return not self.pending_waypoints and self.elapsed + 1e-6 >= self.get_total_time_ms()
 
     def is_flight(self):
         return (self.spline_flags & SplineFlags.SPLINEFLAG_FLYING) != 0
@@ -228,24 +227,22 @@ class Spline:
 
     def _get_payload_bytes(self, flat=False):
         total_time_remaining = max(int(self.total_time - self.elapsed), 0)
-        payload_bytes = self.waypoints_bytes
-        num_points = len(self.points)
-        points = self.points
+        # A newly observing client starts at the current location. Never send it back along a passed leg.
+        points = [wp.location for wp in self.pending_waypoints]
+        num_points = len(points)
         if flat:
-            z = self.unit.location.z
-            points = [Vector(point.x, point.y, z) for point in self.points]
-            payload_bytes = b''.join(pack('<3f', point.x, point.y, point.z) for point in points)
-        # Without SPLINEFLAG_FLYING the client (CGUnit_C::OnMonsterMove) reads the end point and then one packed delta
-        # per other point, full points were read as deltas: a garbage path ending at the first point, then a
-        # 'sync teleport' to the next leg's start.
-        if not self.spline_flags & SplineFlags.SPLINEFLAG_FLYING and num_points > 1:
-            packed_bytes = self._get_packed_delta_bytes(points)
-            if packed_bytes is not None:
-                payload_bytes = packed_bytes
-            else:
+            points = [Vector(point.x, point.y, self.unit.location.z) for point in points]
+        # OnMonsterMove reads full coordinates only for the endpoint and flying splines.
+        if num_points == 1:
+            payload_bytes = points[0].to_bytes(include_orientation=False)
+        elif not self.is_flight():
+            payload_bytes = self._get_packed_delta_bytes(points)
+            if payload_bytes is None:
                 # Fallback to a single endpoint to avoid invalid packed data.
                 num_points = 1
                 payload_bytes = points[-1].to_bytes(include_orientation=False)
+        else:
+            payload_bytes = b''.join(point.to_bytes(include_orientation=False) for point in points)
         return pack(
             f'<3I{len(payload_bytes)}s',
             self.spline_flags,
@@ -294,16 +291,20 @@ class Spline:
         end_point = points[-1]
         payload = pack('<3f', end_point.x, end_point.y, end_point.z)
         for point in points[:-1]:
-            dx = int(round((end_point.x - point.x) * 8.0))
-            dy = int(round((end_point.y - point.y) * 8.0))
-            dz = int(round((end_point.z - point.z) * 8.0))
-            # Enforce client limits to avoid malformed packed deltas.
-            if dx < -2048 or dx > 2047:
+            delta = Spline.ground_delta(end_point, point)
+            if delta is None:
                 return None
-            if dy < -2048 or dy > 2047:
-                return None
-            if dz < -128 or dz > 127:
-                return None
+            dx, dy, dz = delta
             packed = (dx & 0xFFF) | ((dy & 0xFFF) << 12) | ((dz & 0xFF) << 24)
             payload += pack('<I', packed)
         return payload
+
+
+    @staticmethod
+    def ground_delta(end, point):
+        dx = round((end.x - point.x) * 8)
+        dy = round((end.y - point.y) * 8)
+        dz = round((end.z - point.z) * 8)
+        if -2048 <= dx <= 2047 and -2048 <= dy <= 2047 and -128 <= dz <= 127:
+            return dx, dy, dz
+        return None

@@ -23,6 +23,8 @@ class GroupMovement(BaseMovement):
 
     # override
     def update(self, now, elapsed):
+        super().update(now, elapsed)
+
         # We require a leader, always.
         if not self.unit.creature_group or not self.unit.creature_group.leader:
             return
@@ -35,8 +37,6 @@ class GroupMovement(BaseMovement):
         elif self._can_perform_follow_movement(now) and self._perform_follow_movement(elapsed, now):
             self._set_last_movement(now)
 
-        super().update(now, elapsed)
-
     def _set_last_movement(self, now):
         self.last_waypoint_movement = now
         self.wait_time_seconds = self.get_total_time_secs()
@@ -47,9 +47,10 @@ class GroupMovement(BaseMovement):
         # Always update tmp home position.
         self.unit.tmp_home_position = new_position.copy()
         # Ground following points in between don't complete the waypoint.
-        if not waypoint_completed or remaining_waypoints:
+        if not waypoint_completed:
             return
-        self.handle_waypoint_complete()
+        if self.unit.creature_group and self.unit.creature_group.leader:
+            self.handle_waypoint_complete()
 
     def handle_waypoint_complete(self):
         # Leader.
@@ -69,10 +70,7 @@ class GroupMovement(BaseMovement):
 
     # override
     def reset(self):
-        if self.spline:
-            # Make sure the last known position gets updated.
-            self.spline.update_to_now()
-            self.spline = None
+        self._reset_route()
         self.wait_time_seconds = 0
         self.last_waypoint_movement = 0
         self._in_formation = False
@@ -86,20 +84,18 @@ class GroupMovement(BaseMovement):
                 self.unit.creature_group.waypoints and self.unit.creature_group.is_leader(self.unit):
             return True
         return self.unit.creature_group.waypoints and not self.spline and self.unit.creature_group.is_leader(self.unit)\
-            and now > self.last_waypoint_movement + self.wait_time_seconds
+            and now >= self.last_waypoint_movement + self.wait_time_seconds
 
     def _can_perform_follow_movement(self, now):
         return self._is_lagging or not self.spline and not self.unit.creature_group.is_leader(self.unit) and \
-            self.unit.creature_group.leader and now > self.last_waypoint_movement + self.wait_time_seconds
+            self.unit.creature_group.leader and now >= self.last_waypoint_movement + self.wait_time_seconds
 
     def _perform_waypoint(self):
         creature_group = self.unit.creature_group
-        waypoint = self._get_waypoint()
         speed = self._get_speed(creature_group)
         # The client picks the run or walk animation from SPLINEFLAG_RUNMODE (CMovement::OnSpline).
         flags = SplineFlags.SPLINEFLAG_RUNMODE if speed >= self.unit.running_speed else SplineFlags.SPLINEFLAG_NONE
-        spline = SplineBuilder.build_normal_spline(self.unit, points=waypoint.get_leg_points(self.unit), speed=speed,
-                                                   spline_flags=flags, extra_time_seconds=waypoint.wait_time_seconds)
+        spline = SplineBuilder.build_route_spline(self.unit, creature_group.waypoints, speed, flags)
         self.spline_callback(spline, movement_behavior=self)
 
     def _perform_follow_movement(self, elapsed, now):
@@ -111,9 +107,10 @@ class GroupMovement(BaseMovement):
         return True
 
     def _get_speed(self, creature_group):
-        leader_speed = creature_group.leader.movement_manager.get_speed()
-        if leader_speed:
-            return leader_speed
+        if not creature_group.is_leader(self.unit):
+            leader_speed = creature_group.leader.movement_manager.get_speed()
+            if leader_speed:
+                return leader_speed
         force_running = not creature_group.leader.movement_flags & MoveFlags.MOVEFLAG_WALK
         # If the leader is running, use running for group members.
         if force_running:

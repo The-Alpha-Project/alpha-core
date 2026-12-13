@@ -70,9 +70,11 @@ class MovementManager:
         # Possessed units are moved by the player's client.
         if self.unit.unit_state & UnitStates.POSSESSED:
             return
-        # Update to the latest position if necessary.
+        # Ground routes advance through their behavior. A raw update here can consume
+        # a logical arrival without updating the waypoint queue or running its script.
         current_spline = self.unit.movement_spline
-        if current_spline and current_spline is not spline and not current_spline.is_complete():
+        if (current_spline and current_spline is not spline and current_spline.speed
+                and not current_spline.route_ends and not current_spline.is_complete()):
             current_spline.update_to_now()
         # The new spline starts at the server position, so a swim flag heartbeat here can't stop the client midway.
         if not self.is_player:
@@ -253,12 +255,25 @@ class MovementManager:
             current_behavior.reset()
         self.spline_callback(SplineBuilder.build_stop_spline(self.unit))
 
-    # Instant.
+    def _interrupt_for_facing(self):
+        # OnMonsterMove stops at the facing packet's endpoint. Resolve the current
+        # position before the builder captures it or calculates the target angle.
+        behavior = self.get_current_behavior()
+        if not behavior or not behavior.spline or behavior.spline is not self.unit.movement_spline:
+            return
+        spline = behavior.spline
+        if spline.route_ends or behavior.move_type in (MoveType.PET, MoveType.FOLLOW):
+            behavior.interrupt_for_facing()
+            if self.unit.movement_spline is spline:
+                self.unit.movement_spline = None
+
     def face_target(self, target):
+        self._interrupt_for_facing()
         self.spline_callback(SplineBuilder.build_face_target_spline(self.unit, target))
 
     # Instant.
     def face_angle(self, angle):
+        self._interrupt_for_facing()
         self.spline_callback(SplineBuilder.build_face_angle_spline(self.unit, angle))
 
     def set_behavior(self, movement_behavior):
