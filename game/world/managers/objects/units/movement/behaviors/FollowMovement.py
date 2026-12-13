@@ -1,9 +1,8 @@
 import math
 from game.world.managers.maps.helpers import CellUtils
-from game.world.managers.objects.units.movement.behaviors.PetMovement import PET_FOLLOW_ANGLE
-from game.world.managers.objects.units.movement.helpers.SplineBuilder import SplineBuilder
+from game.world.managers.objects.units.movement.behaviors.PetMovement import PET_FOLLOW_ANGLE, move_to_follow_position
 from utils.Logger import Logger
-from utils.constants.MiscCodes import MoveType, MoveFlags
+from utils.constants.MiscCodes import MoveType
 from game.world.managers.objects.units.movement.behaviors.BaseMovement import BaseMovement
 
 
@@ -34,11 +33,11 @@ class FollowMovement(BaseMovement):
 
     # override
     def update(self, now, elapsed):
+        super().update(now, elapsed)
+
         should_move, location = self._should_move()
         if should_move:
             self._move(location)
-
-        super().update(now, elapsed)
 
     # override
     def on_new_position(self, new_position, waypoint_completed, remaining_waypoints):
@@ -72,14 +71,7 @@ class FollowMovement(BaseMovement):
         if not follow_target:
             return
 
-        if follow_target.is_player():
-            speed = self.unit.running_speed
-        else:
-            speed = self.unit.walk_speed if (self.unit.movement_flags & MoveFlags.MOVEFLAG_WALK
-                                                        and not self._is_lagging) else self.unit.running_speed
-
-        spline = SplineBuilder.build_normal_spline(self.unit, points=[location], speed=speed)
-        self.spline_callback(spline, movement_behavior=self)
+        move_to_follow_position(self, follow_target, location, self._is_lagging)
 
     def _get_follow_target(self):
         charmer_or_summoner = self.unit.get_charmer_or_summoner()

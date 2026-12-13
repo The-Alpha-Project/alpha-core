@@ -6,9 +6,33 @@ from game.world.managers.objects.units.movement.helpers.SplineBuilder import Spl
 from utils.constants.MiscCodes import MoveType, MoveFlags
 from game.world.managers.objects.units.movement.behaviors.BaseMovement import BaseMovement
 from utils.constants.PetCodes import PetMoveState
+from utils.constants.UnitCodes import SplineFlags
 
 PET_FOLLOW_DISTANCE = 2.0
 PET_FOLLOW_ANGLE = math.pi / 2
+
+
+def move_to_follow_position(behavior, target, location, lagging):
+    unit = behavior.unit
+    if not target.is_player() and unit.movement_flags & MoveFlags.MOVEFLAG_WALK and not lagging:
+        speed = unit.walk_speed
+        flags = SplineFlags.SPLINEFLAG_NONE
+    else:
+        speed = max(unit.running_speed, target.running_speed)
+        flags = SplineFlags.SPLINEFLAG_RUNMODE
+
+    # CGUnit_C::OnMonsterMove limits ground splines to twice the mover's run speed.
+    speed = min(speed, 2 * unit.running_speed)
+    # Multiple creature ticks can observe the same player heartbeat.
+    current = behavior.spline
+    if not current and unit.location == location:
+        return
+    if (current and current is unit.movement_spline and current.speed == speed
+            and current.spline_flags == flags and current.get_waypoint_location() == location):
+        return
+
+    spline = SplineBuilder.build_normal_spline(unit, points=[location], speed=speed, spline_flags=flags)
+    behavior.spline_callback(spline, movement_behavior=behavior)
 
 
 class PetMovement(BaseMovement):
@@ -29,6 +53,8 @@ class PetMovement(BaseMovement):
 
     # override
     def update(self, now, elapsed):
+        super().update(now, elapsed)
+
         should_move_range, location = self._should_move_range()
         if should_move_range:
             self._move_range(location)
@@ -39,8 +65,6 @@ class PetMovement(BaseMovement):
                 self._move(location)
             else:
                 self._check_facing()
-
-        super().update(now, elapsed)
 
         if self._clear_range_move_next_tick:
             self.pet_range_move = None
@@ -110,15 +134,7 @@ class PetMovement(BaseMovement):
         if not charmer_or_summoner:
             return
 
-        if charmer_or_summoner.is_player():
-            # Like VMaNGOS, a pet following its owner keeps up with it.
-            speed = max(self.unit.running_speed, charmer_or_summoner.running_speed)
-        else:
-            speed = self.unit.walk_speed if (self.unit.movement_flags & MoveFlags.MOVEFLAG_WALK
-                                                        and not self._is_lagging) else self.unit.running_speed
-
-        spline = SplineBuilder.build_normal_spline(self.unit, points=[location], speed=speed)
-        self.spline_callback(spline, movement_behavior=self)
+        move_to_follow_position(self, charmer_or_summoner, location, self._is_lagging)
 
     def _move_range(self, location):
         speed = self.unit.running_speed
