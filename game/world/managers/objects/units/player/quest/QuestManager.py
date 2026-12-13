@@ -14,6 +14,7 @@ from utils.GuidUtils import GuidUtils
 from utils.Logger import Logger
 from utils.ObjectQueryUtils import ObjectQueryUtils
 from utils.constants import UnitCodes
+from utils.constants.ConditionCodes import ConditionType
 from utils.constants.ItemCodes import InventoryError
 from utils.constants.OpCodes import OpCode
 from utils.constants.SaveCodes import SaveReason
@@ -441,12 +442,16 @@ class QuestManager:
             if player_skill_value < skill_required_value:
                 return False
 
-        # Satisfies condition?
         if quest_template.RequiredCondition:
+            # An area restriction on the offer can exclude the destination itself
+            # (Jungle Secrets at Rebel Camp). Preserve quest-state gates at turn-in.
+            if not quest_start and quest_template.entry in self.active_quests:
+                condition = WorldDatabaseManager.ConditionHolder.condition_get_by_id(quest_template.RequiredCondition)
+                if condition and condition.type == ConditionType.CONDITION_AREAID:
+                    return True
             if not ConditionChecker.validate(quest_template.RequiredCondition, self.player_mgr, self.player_mgr):
                 return False
 
-        # Finishing a quest, it is valid because it was already taken.
         if not quest_start:
             return True
 
