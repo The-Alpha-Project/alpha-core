@@ -13,13 +13,10 @@ class FlightMovement(BaseMovement):
 
     # override
     def update(self, now, elapsed):
-        if self._can_begin_flight():
+        if self.spline:
+            super().update(now, elapsed)
+        elif not self.flight_ended:
             self._begin_flight()
-
-        super().update(now, elapsed)
-
-    def _can_begin_flight(self):
-        return not self.spline
 
     def _begin_flight(self):
         speed = config.Unit.Player.Defaults.flight_speed

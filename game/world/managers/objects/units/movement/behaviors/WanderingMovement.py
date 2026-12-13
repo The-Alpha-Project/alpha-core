@@ -33,6 +33,8 @@ class WanderingMovement(BaseMovement):
 
     # override
     def update(self, now, elapsed):
+        super().update(now, elapsed)
+
         if self._can_wander(now):
             self.last_wandering_movement = now
 
@@ -53,8 +55,6 @@ class WanderingMovement(BaseMovement):
                     self.wait_time_seconds = 0
                 else:
                     self.wait_time_seconds = randint(4, 10)
-
-        super().update(now, elapsed)
 
     # override
     def reset(self):
@@ -83,7 +83,7 @@ class WanderingMovement(BaseMovement):
 
     def _can_wander(self, now):
         return (self.unit.is_active_object() and not self.spline
-                and now > self.last_wandering_movement + self.wait_time_seconds)
+                and now >= self.last_wandering_movement + self.wait_time_seconds)
 
     def _get_wandering_point(self):
         start_point = self.wander_home_position

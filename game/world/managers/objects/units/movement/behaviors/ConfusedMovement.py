@@ -31,14 +31,14 @@ class ConfusedMovement(BaseMovement):
 
     # override
     def update(self, now, elapsed):
+        if not self.until_canceled:
+            self.duration_seconds = max(0, self.duration_seconds - elapsed)
+        super().update(now, elapsed)
+
         if self._can_move_confused(now):
             self.last_confused_movement = now
             if self._move():
                 self.wait_time_seconds = self.get_total_time_secs() + 1.0
-
-        if not self.until_canceled:
-            self.duration_seconds = max(0, self.duration_seconds - elapsed)
-        super().update(now, elapsed)
 
     def _move(self):
         # Attack stop if needed, else unit will keep trying to turn towards target.
