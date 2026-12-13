@@ -285,6 +285,33 @@ class MovementRegression(unittest.TestCase):
         evade.reset()
         self.assertTrue(evade.can_remove())
 
+    @patch('time.time', return_value=10)
+    def test_fear_removed_mid_route(self, clock):
+        self.unit.unit_state = 0
+        self.unit.unit_flags = 0x1000  # UNIT_FLAG_FLEEING
+        self.unit.is_alive = True
+        self.unit.in_combat = False
+        self.unit.combat_target = None
+        self.unit.current_target = 0
+        self.unit.is_sessile.return_value = False
+        self.unit.running_speed = 5
+        self.unit.movement_spline = None
+        manager = self.unit.movement_manager = MovementManager(self.unit)
+        fear = FearMovement(0.35, manager.spline_callback)
+        fear.initialize(self.unit)
+        fear.waypoints = [Vector(1), Vector(3)]
+        manager.movement_behaviors[fear.move_type] = fear
+        manager.active_behavior_type = fear.move_type
+        fear.update(10, .2)
+        clock.return_value = 10.2
+        fear.update(10.2, .2)
+        self.assertAlmostEqual(self.unit.location.x, 1.0)
+        clock.return_value = 10.35
+        manager.update(10.35, .15)
+        self.assertAlmostEqual(self.unit.location.x, 1.75)
+        packet = self.unit.get_map.return_value.send_surrounding.call_args.args[0]
+        self.assertEqual(unpack_from('<3f', packet, 14), (1.75, 0, 0))
+
     def test_interrupt_and_resume(self):
         route = WaypointMovement(self.send, waypoints=[Vector(1), Vector(2), Vector(3)], speed=5)
         route.initialize(self.unit)

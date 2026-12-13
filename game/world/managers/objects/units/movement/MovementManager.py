@@ -373,6 +373,8 @@ class MovementManager:
         spline = movement_behavior.spline
         stop = not self.is_player and self.unit.is_alive and spline and spline is self.unit.movement_spline \
             and spline.pending_waypoints
+        if stop and spline.route_ends:
+            movement_behavior._advance_route_to_now()
         self.movement_behaviors[movement_behavior.move_type] = None
         self._update_active_behavior_type()
         if stop:
