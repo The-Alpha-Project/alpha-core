@@ -77,6 +77,9 @@ class MovementManager:
         # The new spline starts at the server position, so a swim flag heartbeat here can't stop the client midway.
         if not self.is_player:
             self.unit._update_swimming_state()
+        elif spline.speed:
+            # Server-driven travel breaks the interval between client moves.
+            self.unit.movement_info.last_movement_time = None
         spline.initialize()
         self.unit.movement_spline = spline
         movement_packet = spline.try_build_movement_packet()

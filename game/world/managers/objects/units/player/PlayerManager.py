@@ -612,6 +612,7 @@ class PlayerManager(UnitManager):
         # From here on, the update is blocked until the player teleports to a new location.
         # If another teleport triggers from a client message, then it will proceed once this TP is done.
         self.update_lock = True
+        self.movement_info.last_movement_time = None
 
         # Pending teleport information.
         pending_teleport = self.pending_teleport_data[0]
@@ -1863,6 +1864,7 @@ class PlayerManager(UnitManager):
                 death_notify_packet = PacketWriter.get_packet(OpCode.SMSG_DEATH_NOTIFY, pack('<Q', killer.guid))
                 self.enqueue_packet(death_notify_packet)
 
+        self.movement_info.last_movement_time = None
         TradeManager.cancel_trade(self)
         self.interrupt_looting()
         self.spirit_release_timer = 0

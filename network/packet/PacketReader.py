@@ -4,9 +4,10 @@ from utils.constants.OpCodes import OpCode
 
 
 class PacketReader:
-    __slots__ = ('size', 'opcode', '_data', '_packet_len_cache', '_validated_opcode_length_rule')
+    __slots__ = ('size', 'opcode', 'received_at', '_data', '_packet_len_cache', '_validated_opcode_length_rule')
 
     def __init__(self, data):
+        self.received_at = None  # Monotonic seconds when the complete world packet was read.
         if len(data) > 5:
             self.size = unpack('>H', data[:2])[0] - 4  # Big Endian
             self.opcode = unpack('<I', data[2:6])[0]

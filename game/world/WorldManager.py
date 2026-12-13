@@ -268,6 +268,7 @@ class WorldServerSessionHandler:
             reader = self.receive_client_message(sck)
             if reader:
                 now = monotonic()
+                reader.received_at = now
                 if now - self._packet_window_start >= PACKET_RATE_WINDOW_SECONDS:
                     self._packet_window_start = now
                     self._packet_window_count = 0
